@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi entrenamiento</title>
+<meta name="claude:search" content="Diario de entrenamiento personal. Se anotan series de fuerza, cardio y medidas corporales semanales con fotos, y se ven gráficas de progreso y comparación de fotos.">
+<style>
+:root{--bg:#f4f5f2;--card:#fff;--tx:#17211b;--mut:#647067;--ac:#1f7a4d;--on:#fff;--ln:#dde2dc;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111512;--card:#1b211d;--tx:#e8eee9;--mut:#9aa89e;--ac:#5fd096;--on:#092015;--ln:#303a33;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111512;--card:#1b211d;--tx:#e8eee9;--mut:#9aa89e;--ac:#5fd096;--on:#092015;--ln:#303a33;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px}
+nav{display:flex;gap:6px}nav button{flex:1}
+button,input,select,textarea{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:9px;max-width:100%}
+button.on,button.p{background:var(--ac);color:var(--on);border-color:var(--ac)}
+section{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin:12px 0}
+h2{font-size:1.05rem;margin:0 0 6px}small{color:var(--mut)}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:8px 0}
+.f label{font-size:.8rem;color:var(--mut)}.f input,.f select{width:100%}
+textarea{width:100%;min-height:150px}
+img{width:100%;border-radius:8px}.g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.g input,.g select{width:100%;min-width:0}
+svg{width:100%;height:auto}
+</style>
+</head>
+<body>
+<main>
+<nav></nav>
+<p id="msg"><small>Cargando tus datos…</small></p>
+<div id="v"></div>
+</main>
+<script>
+(()=>{
+let p;const abrir=()=>p||=new Promise((ok,no)=>{const r=indexedDB.open('entreno',1);r.onupgradeneeded=()=>r.result.createObjectStore('d');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const op=async(modo,fn)=>{const db=await abrir();return new Promise((ok,no)=>{const t=db.transaction('d',modo),r=fn(t.objectStore('d'));t.oncomplete=()=>ok(r.result);t.onabort=t.onerror=()=>no(t.error)})};
+const col={doc:id=>({set:v=>op('readwrite',s=>s.put(v,id)),delete:()=>op('readwrite',s=>s.delete(id))}),
+onSnapshot:async(cb,err)=>{try{const k=await op('readonly',s=>s.getAllKeys()),v=await op('readonly',s=>s.getAll());cb({docs:k.map((id,i)=>({id,data:()=>v[i]})),metadata:{fromCache:false}})}catch(e){err(e)}}};
+const assets={upload:b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok({id:f.result});f.readAsDataURL(b)}),delete:async()=>{}};
+window.claude={use:async n=>({db:{collection:()=>col},user:{id:async()=>'yo'},assets})[n]};
+navigator.storage?.persist?.();
+document.addEventListener('click',async e=>{
+  if(e.target.id!='copia')return;
+  const k=await op('readonly',s=>s.getAllKeys()),v=await op('readonly',s=>s.getAll()),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.fromEntries(k.map((x,i)=>[x,v[i]])))],{type:'application/json'}));a.download='copia-entrenamiento.json';a.click();
+});
+document.addEventListener('change',async e=>{
+  if(e.target.id!='restaurar'||!e.target.files[0])return;
+  try{
+    const o=JSON.parse(await e.target.files[0].text()),ok=Object.entries(o).filter(([k,v])=>k=='config'?typeof v.rutina=='string':/^[sm]-/.test(k)&&v.d);
+    if(!ok.length)throw 0;
+    for(const [k,v] of ok)await col.doc(k).set(v);
+    location.reload();
+  }catch{document.querySelector('#msg').textContent='Ese archivo no es una copia válida.'}
+});
+})();
+</script>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),hoy=iso(new Date());
+const num=x=>{const n=parseFloat(String(x).replace(',','.'));return isFinite(n)?n:''};
+const fd=f=>f.split('-').reverse().join('/');
+const DIAS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const MED=[['peso','Peso (kg)'],['brazo','Brazo (cm)'],['antebrazo','Antebrazo (cm)'],['cintura','Cintura (cm)'],['pecho','Pecho (cm)'],['hombros','Hombros (cm)']];
+const FOT=[['perfil','Perfil (frente)'],['lateral','Lateral'],['espalda','Espalda']];
+const CAR=[['min','Minutos'],['km','Distancia (km)'],['ppm','Pulsaciones'],['kcal','Calorías']];
+let col,assets,docs={},listo=false,tab='Hoy',fecha=hoy,ses=null,draft=null;
+const defecto={rutina:'Fuerza A: Press banca, Remo con barra, Sentadilla\nCardio: Carrera, Bicicleta\nFuerza B: Press militar, Jalón al pecho, Peso muerto',semana:[0,1,2,1,0,1,-1],altura:''};
+const cfg=()=>docs.config||defecto;
+const rutina=()=>cfg().rutina.split('\n').map(l=>{const i=l.indexOf(':');return i<0?null:{n:l.slice(0,i).trim(),c:/cardio/i.test(l.slice(0,i)),e:l.slice(i+1).split(',').map(x=>x.trim()).filter(Boolean)}}).filter(Boolean);
+const dias=()=>Object.keys(docs).filter(k=>k[0]=='s').flatMap(k=>Object.entries(docs[k].d)).sort((a,b)=>a[0].localeCompare(b[0]));
+const medidas=()=>Object.keys(docs).filter(k=>k[0]=='m').flatMap(k=>Object.entries(docs[k].d)).sort((a,b)=>a[0].localeCompare(b[0]));
+const previo=(e,c)=>dias().filter(([f,d])=>f<fecha&&d[c?'cardio':'ej']?.[e]).pop();
+const imc=p=>p&&cfg().altura?(p/(cfg().altura/100)**2).toFixed(1):'–';
+const aviso=t=>$('#msg').innerHTML='<small>'+esc(t)+'</small>';
+async function guardar(id,data){
+  if(!listo){aviso('Aún no se puede guardar: no hay conexión con tus datos.');return false}
+  try{await col.doc(id).set(data);docs[id]=data;aviso('Guardado ✓');return true}
+  catch(e){aviso('No se pudo guardar: '+(e.message||e));return false}
+}
+function campos(lista,val,ph,attr){return '<div class="f">'+lista.map(([k,l])=>`<label>${l}<input inputmode="decimal" ${attr} data-k="${k}" value="${esc(val[k])}" placeholder="${esc(ph[k])}"></label>`).join('')+'</div>'}
+function hoyView(){
+  const r=rutina(),dow=(new Date(fecha+'T12:00').getDay()+6)%7;
+  if(ses===null)ses=cfg().semana[dow];
+  const s=r[ses],g=docs['s-'+fecha.slice(0,7)]?.d[fecha];
+  if(!draft)draft=structuredClone(g||{ej:{},cardio:{}});
+  let h='';
+  if(dow==(cfg().diaMed??6)){
+    const hecho=medidas().some(x=>x[0]==fecha);
+    h+=`<section style="border:2px solid var(--ac)"><h2>${hecho?'Medidas y fotos registradas ✓':'Día de medidas y fotos'}</h2>${fecha==hoy?'<button class="p" data-go="Medidas">Anotar medidas y fotos</button>':''}</section>`;
+  }
+  h+=`<div class="f"><label>Fecha<input type="date" id="fecha" value="${fecha}"></label><label>Sesión<select id="ses"><option value="-1">Descanso</option>${r.map((x,i)=>`<option value="${i}" ${i==ses?'selected':''}>${esc(x.n)}</option>`).join('')}</select></label></div>`;
+  if(!s)h+='<section>Hoy toca descansar. Puedes elegir otra sesión arriba.</section>';
+  else s.e.forEach(e=>{
+    const p=previo(e,s.c),pv=p?p[1][s.c?'cardio':'ej'][e]:null;
+    h+=`<section><h2>${esc(e)}</h2>`;
+    if(s.c){
+      h+=`<small>${p?'Última vez, '+fd(p[0])+' (en gris)':'Primera vez'}</small>`+campos(CAR,draft.cardio[e]||{},pv||{},`data-c="${esc(e)}"`);
+    }else{
+      const set=draft.ej[e]||[];
+      const n=Math.max(set.length,pv?pv.length:3);
+      h+=`<small>${p?'Última vez, '+fd(p[0])+': '+pv.map(x=>`${x[0]||0} kg × ${x[1]||0}`).join(' · '):'Primera vez'}</small>`;
+      for(let i=0;i<n;i++)h+='<div class="g" style="margin-top:8px">'+['kg','reps'].map((u,j)=>`<input inputmode="decimal" data-e="${esc(e)}" data-i="${i}" data-j="${j}" aria-label="${u} serie ${i+1}" value="${esc(set[i]?.[j])}" placeholder="${esc(pv?.[i]?.[j]??u)} ${pv?.[i]?u:''}">`).join('')+'</div>';
+      h+=`<p><button data-mas="${esc(e)}" data-n="${n}">+ serie</button></p>`;
+    }
+    h+='</section>';
+  });
+  if(s)h+='<button class="p" id="saveS">Guardar entrenamiento</button>';
+  if(g){
+    const sets=Object.values(g.ej).flat(),reps=sets.reduce((a,x)=>a+(+x[1]||0),0),vol=sets.reduce((a,x)=>a+(x[0]||0)*(x[1]||0),0),min=Object.values(g.cardio).reduce((a,x)=>a+(+x.min||0),0);
+    h+=`<section><h2>Recuento del día</h2>${sets.length} series · ${reps} repeticiones · ${Math.round(vol)} kg de volumen · ${min} min de cardio</section>`;
+  }
+  return h;
+}
+function medView(){
+  const prev=medidas().filter(x=>x[0]<hoy).pop()?.[1]||{},cur=docs['m-'+hoy.slice(0,4)]?.d[hoy]||{};
+  return `<section><h2>Revisión de hoy</h2>${campos(MED,cur,prev,'data-m')}<p>IMC: <b id="imc">${imc(cur.peso)}</b> ${cfg().altura?'':'<small>(pon tu altura en Ajustes)</small>'}</p>`+
+  (assets?'<div class="f">'+FOT.map(([k,l])=>`<label>${l}${cur.fotos?.[k]?' ✓':''}<input type="file" accept="image/*" data-foto="${k}"></label>`).join('')+'</div>':'<small>La subida de fotos no está disponible en esta vista.</small>')+
+  (Object.keys(cur.fotos||{}).length?'<p><small>Fotos ya guardadas hoy:</small></p><div class="f">'+FOT.filter(([k])=>cur.fotos[k]).map(([k,l])=>`<img src="${esc(cur.fotos[k])}" alt="${l}">`).join('')+'</div>':'')+
+  '<p id="dup" role="alert"></p><button class="p" id="saveM">Guardar revisión</button></section>'+
+  MED.map(([k,l])=>grafica(l,medidas().filter(x=>x[1][k]).map(([f,x])=>[f,x[k]]))).join('');
+}
+function linea(pts,color){
+  const v=pts.map(p=>p[1]),a=Math.min(...v),b=Math.max(...v),x=i=>pts.length>1?10+i*300/(pts.length-1):160,y=n=>b>a?80-(n-a)/(b-a)*65:48;
+  return `<polyline fill="none" stroke="${color}" stroke-width="3" points="${v.map((n,i)=>x(i)+','+y(n)).join(' ')}"/>${v.map((n,i)=>`<circle cx="${x(i)}" cy="${y(n)}" r="3" fill="${color}"/>`).join('')}`;
+}
+function grafica(t,pts,reps){
+  if(!pts.length)return '';
+  const texto=p=>`${fd(p[0][0])}: ${p[0][1]} → ${fd(p.at(-1)[0])}: ${p.at(-1)[1]}`;
+  return `<section><h2>${esc(t)}</h2><svg viewBox="0 0 320 90">${linea(pts,'var(--ac)')}${reps?linea(reps,'#d9822b'):''}</svg><small>${reps?'<b style="color:var(--ac)">● Peso máximo (kg)</b> ':''}${texto(pts)}${reps?'<br><b style="color:#d9822b">● Repeticiones totales</b> '+texto(reps):''}</small></section>`;
+}
+const COL=['#3fbf6f','#f2c83b','#ef5b52','#4d9df0','#a878e0','#f08c3a'];
+function columnas(t,q){
+  if(!q.length)return '';
+  const max=j=>Math.max(1,...q.map(([,s])=>s.reduce((a,z)=>a+(+z[j]||0),0))),m=[max(0),max(1)];
+  const col=(s,j)=>`<div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end">${s.map((z,i)=>`<div style="height:${Math.max(20,(+z[j]||0)/m[j]*(mes?110:160))}px;background:${COL[i%6]};color:#111;font-size:.62rem;letter-spacing:-.03em;overflow:hidden;display:grid;place-items:center;border-top:1px solid var(--card)">${String(+z[j]||0).replace('.',',')}</div>`).join('')}</div>`;
+  const series=Math.max(...q.map(([,s])=>s.length));
+  const semanaDe=mes?q.map(x=>x[0]).filter(f=>f.startsWith(iso(inicio()).slice(0,7))):Array.from({length:7},(_,i)=>{const f=inicio();f.setDate(f.getDate()+i);return iso(f)});
+  const alto=mes?110:160;
+  return `<section><h2>${esc(t)}</h2><small>${Array.from({length:series},(_,i)=>`<span style="color:${COL[i%6]}">■</span> Serie ${i+1}`).join(' ')}<br>En cada día: repeticiones a la izquierda, kg a la derecha</small><div style="display:grid;grid-template-columns:repeat(${mes?4:7},minmax(0,1fr));gap:${mes?'14px 10px':'4px'};padding-top:10px">${semanaDe.map((f,i)=>{const s=q.find(x=>x[0]==f)?.[1];return `<div style="display:flex;flex-direction:column;justify-content:flex-end;text-align:center;min-width:0"><div style="display:flex;gap:1px;align-items:flex-end">${s?col(s,1)+col(s,0):''}</div><small style="border-top:1px solid var(--ln);font-size:.7rem">${mes?fd(f).slice(0,5):'LMXJVSD'[i]+' '+ +f.slice(8)}</small></div>`}).join('')||'<small style="grid-column:1/-1">Sin registros este mes.</small>'}</div></section>`;
+}
+let sem=0,mes=false;
+function inicio(){const d=new Date(hoy+'T12:00');if(mes){d.setDate(1);d.setMonth(d.getMonth()+sem)}else d.setDate(d.getDate()-(d.getDay()+6)%7+sem*7);return d}
+function selector(){const a=inicio(),b=inicio();b.setDate(b.getDate()+6);const t=mes?a.toLocaleDateString('es-ES',{month:'long',year:'numeric'}):fd(iso(a)).slice(0,5)+' – '+fd(iso(b)).slice(0,5);return `<section><div class="g"><button data-vista="0" class="${mes?'':'on'}">Semana</button><button data-vista="1" class="${mes?'on':''}">Mes</button></div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px"><button data-sem="-1" aria-label="Anterior">◀</button><b>${t}</b><button data-sem="1" aria-label="Siguiente" ${sem>=0?'disabled':''}>▶</button></div></section>`}
+function progView(){
+  let h='';
+  const r=rutina(),d=dias();
+  const vistos=new Set();
+  r.forEach(s=>s.e.forEach(e=>{
+    const clave=(s.c?'c:':'f:')+e;
+    if(vistos.has(clave))return;
+    vistos.add(clave);
+    const q=d.filter(([,x])=>x[s.c?'cardio':'ej'][e]);
+    if(s.c)h+=grafica(e+' · minutos',q.map(([f,x])=>[f,+x.cardio[e].min||0]));
+    else h+=columnas(e,q.map(([f,x])=>[f,x.ej[e]]));
+  }));
+  return h?selector()+h:'<section>Las gráficas aparecerán cuando guardes datos.</section>';
+}
+function fotoView(){
+  const m=medidas().filter(x=>Object.keys(x[1].fotos||{}).length);
+  if(!m.length)return '<section>Todavía no hay fotos. Súbelas en Medidas.</section>';
+  const op=s=>m.map(([f],i)=>`<option value="${i}" ${i==s?'selected':''}>${fd(f)}</option>`).join('');
+  return `<div class="g"><select id="a">${op(0)}</select><select id="b">${op(m.length-1)}</select></div><div id="cmp"></div>`;
+}
+function comparar(){
+  const m=medidas().filter(x=>Object.keys(x[1].fotos||{}).length);
+  $('#cmp').innerHTML=FOT.map(([k,l])=>`<section><h2>${l}</h2><div class="g">${['a','b'].map(s=>{const id=m[$('#'+s).value][1].fotos[k];return id?`<img src="${esc(id)}" alt="${l}">`:'<small>Sin foto</small>'}).join('')}</div></section>`).join('');
+}
+function ajView(){
+  const c=cfg(),r=rutina();
+  return `<section><h2>Rutina</h2><small>Una sesión por línea: Nombre: ejercicio, ejercicio. Si el nombre incluye «Cardio», se anotan datos de cardio.</small><textarea id="rut">${esc(c.rutina)}</textarea><button id="saveR">Guardar rutina</button></section><section><h2>Calendario y altura</h2><div class="f">${DIAS.map((d,i)=>`<label>${d}<select data-d="${i}"><option value="-1">Descanso</option>${r.map((x,j)=>`<option value="${j}" ${c.semana[i]==j?'selected':''}>${esc(x.n)}</option>`).join('')}</select></label>`).join('')}<label>Altura (cm)<input inputmode="decimal" id="alt" value="${esc(c.altura)}"></label><label>Día de medidas y fotos<select id="diaMed">${DIAS.map((d,i)=>`<option value="${i}" ${(c.diaMed??6)==i?'selected':''}>${d}</option>`).join('')}</select></label></div><button class="p" id="saveC">Guardar calendario</button></section><section><h2>Resetear datos</h2><small>Borra entrenamientos, medidas y fotos. La rutina y los ajustes se mantienen.</small><p id="avisoR" role="alert"></p><button id="reset">Borrar todos mis datos</button></section><section><h2>Copia de seguridad</h2><button id="copia">Descargar copia</button><p><label>Restaurar una copia <input type="file" id="restaurar" accept=".json"></label></p></section>`;
+}
+function pintar(){
+  $('nav').innerHTML=['Hoy','Medidas','Progreso','Fotos','Ajustes'].map(t=>`<button data-go="${t}" class="${t==tab?'on':''}" style="font-size:.8rem;padding:9px 2px">${t}</button>`).join('');
+  $('#v').innerHTML={Hoy:hoyView,Medidas:medView,Progreso:progView,Fotos:fotoView,Ajustes:ajView}[tab]();
+  if($('#cmp'))comparar();
+}
+document.addEventListener('input',ev=>{
+  const t=ev.target,d=t.dataset;
+  if(d.e){const a=draft.ej[d.e]||=[];while(a.length<=+d.i)a.push(['','']);a[d.i][d.j]=num(t.value)}
+  if(d.c)(draft.cardio[d.c]||={})[d.k]=num(t.value);
+  if(d.k=='peso'&&'m' in d)$('#imc').textContent=imc(num(t.value));
+});
+document.addEventListener('change',ev=>{
+  const t=ev.target;
+  if(t.id=='fecha'&&t.value){fecha=t.value;ses=draft=null;pintar()}
+  if(t.id=='ses'){ses=+t.value;pintar()}
+  if(t.id=='a'||t.id=='b')comparar();
+  if(t.dataset.foto){delete $('#saveM').dataset.ok;$('#saveM').textContent='Guardar revisión';$('#dup').textContent=''}
+});
+document.addEventListener('click',async ev=>{
+  const t=ev.target.closest('button');if(!t)return;
+  if(t.dataset.vista){mes=t.dataset.vista=='1';sem=0;pintar()}
+  if(t.dataset.sem){sem+=+t.dataset.sem;pintar()}
+  if(t.dataset.go){tab=t.dataset.go;pintar()}
+  if(t.dataset.mas){const a=draft.ej[t.dataset.mas]||=[];while(a.length<=+t.dataset.n)a.push(['','']);pintar()}
+  if(t.id=='saveS'){
+    t.disabled=true;
+    const id='s-'+fecha.slice(0,7),g={ej:{},cardio:{}};
+    for(const[k,a]of Object.entries(draft.ej)){const v=a.filter(x=>x[1]!=='');if(v.length)g.ej[k]=v.map(x=>[x[0],x[1]])}
+    for(const[k,o]of Object.entries(draft.cardio))if(Object.values(o).some(x=>x!==''))g.cardio[k]=o;
+    if(await guardar(id,{d:{...docs[id]?.d,[fecha]:g}})){draft=null;pintar()}
+    t.disabled=false;
+  }
+  if(t.id=='saveM'){
+    const id='m-'+hoy.slice(0,4),o=structuredClone(docs[id]?.d[hoy]||{fotos:{}}),viejas=[];
+    const repetidas=[...document.querySelectorAll('[data-foto]')].some(i=>i.files[0]&&o.fotos[i.dataset.foto]);
+    if(repetidas&&!t.dataset.ok){
+      t.dataset.ok='1';t.textContent='Sí, sobrescribir';
+      $('#dup').textContent='Ya has guardado esas fotos para hoy. Pulsa otra vez si quieres sobrescribirlas.';
+      return;
+    }
+    t.disabled=true;
+    document.querySelectorAll('[data-m]').forEach(i=>{if(i.value)o[i.dataset.k]=num(i.value)});
+    try{
+      for(const i of document.querySelectorAll('[data-foto]'))if(i.files[0]){
+        aviso('Subiendo fotos…');
+        const img=await createImageBitmap(i.files[0]),k=Math.min(1,1400/Math.max(img.width,img.height)),c=document.createElement('canvas');
+        c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+        if(o.fotos[i.dataset.foto])viejas.push(o.fotos[i.dataset.foto]);
+        o.fotos[i.dataset.foto]=(await assets.upload(blob)).id;
+      }
+      if(await guardar(id,{d:{...docs[id]?.d,[hoy]:o}})){
+        for(const v of viejas)await assets.delete(v).catch(()=>{});
+        pintar();
+      }
+    }catch(e){aviso('No se pudo subir la foto: '+(e.message||e))}
+    t.disabled=false;
+  }
+  if(t.id=='reset'){
+    if(!listo){aviso('Aún no hay conexión con tus datos.');return}
+    if(!t.dataset.ok){t.dataset.ok='1';t.textContent='Sí, borrar definitivamente';$('#avisoR').textContent='No se puede deshacer. Pulsa otra vez para confirmar.';return}
+    t.disabled=true;
+    try{
+      const fotos=medidas().flatMap(x=>Object.values(x[1].fotos||{}));
+      if(fotos.length&&!assets)throw new Error('no hay acceso a las fotos en esta vista');
+      for(const id of fotos)await assets.delete(id).catch(e=>{if(e.code!='not_found')throw e});
+      for(const k of Object.keys(docs))if(k!='config'){await col.doc(k).delete();delete docs[k]}
+      draft=null;ses=null;pintar();aviso('Datos borrados.');
+    }catch(e){aviso('No se pudo borrar todo: '+(e.message||e));t.disabled=false}
+  }
+  if(t.id=='saveR'){if(await guardar('config',{...cfg(),rutina:$('#rut').value})){ses=draft=null;pintar()}}
+  if(t.id=='saveC'){
+    const semana=[...document.querySelectorAll('[data-d]')].map(s=>+s.value);
+    if(await guardar('config',{...cfg(),semana,altura:num($('#alt').value),diaMed:+$('#diaMed').value})){ses=draft=null;pintar()}
+  }
+});
+(async()=>{
+  const c=window.claude,db=c&&await c.use('db'),user=c&&await c.use('user');
+  assets=c&&await c.use('assets');
+  if(!db||!user){aviso('Sin acceso a tus datos: abre la app desde Claude con tu sesión iniciada.');pintar();return}
+  col=db.collection('data/users/'+await user.id());
+  const fallo=setTimeout(()=>aviso('No se han podido cargar tus datos. Recarga la página.'),10000);
+  col.onSnapshot(s=>{
+    if(s.metadata?.fromCache)return;
+    clearTimeout(fallo);
+    s.docs.forEach(d=>docs[d.id]=structuredClone(d.data()));
+    if(!listo){listo=true;aviso('');ses=draft=null;pintar()}
+  },e=>aviso('Error al cargar: '+(e.message||e)));
+})();
+pintar();
+</script>
+</body>
+</html>
